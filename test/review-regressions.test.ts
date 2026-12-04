@@ -156,6 +156,7 @@ test('the money block never points at a command that does not exist', () => {
     },
   });
   assert.match(unknown, /price-aware\.prices/);
+  assert.match(unknown, /cost-ledger\.prices/);
   assert.equal(/\/(price-add|price-refresh)/.test(unknown), false, 'advice told the model to run commands that were never registered');
 });
 

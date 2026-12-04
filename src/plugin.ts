@@ -392,7 +392,7 @@ export function apply(ctx: Context, config: Config): void {
 
 function describeUnknown(resolution: ResolveResult): string {
   return resolution.kind === 'unknown'
-    ? `模型 ${resolution.modelId} 不在价表内，花费未知。先补 price-aware.prices 一条价目再来问。`
+    ? `模型 ${resolution.modelId} 不在价表内，花费未知。请在 price-aware.prices 补价，或在已安装 cost-ledger 时补 cost-ledger.prices。`
     : '模型价目异常';
 }
 

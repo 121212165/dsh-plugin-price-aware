@@ -133,6 +133,7 @@ test('an unpriced model gets no invented numbers', () => {
   assert.ok(!/¥\d/.test(text), text);
   assert.ok(text.includes('未知'), text);
   assert.ok(text.includes('price-aware.prices'), '必须指向真实存在的配置键，而不是编一个命令');
+  assert.ok(text.includes('cost-ledger.prices'), '也要提示共享价表的可用配置入口');
 });
 
 test('unknown balance says so instead of printing a hole', () => {

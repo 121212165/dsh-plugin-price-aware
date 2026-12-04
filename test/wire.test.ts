@@ -107,7 +107,8 @@ test('an unpriced model records unpriced events and every surface says the spend
   assert.ok(!block.includes('$'), 'no invented money for an unknown model');
   const unknown = await harness.command('estimate').handler({ agent, rawInput: 'refactor' });
   assert.equal(unknown.kind, 'error');
-  assert.match(unknown.text, /mystery\/llm-7 不在价表内，花费未知。先补 price-aware\.prices/);
+  assert.match(unknown.text, /mystery\/llm-7 不在价表内，花费未知。请在 price-aware\.prices 补价/);
+  assert.match(unknown.text, /cost-ledger\.prices/);
 });
 
 test('session/disposed drops the ledger so a long-lived host does not bill two sessions as one', async () => {
@@ -145,7 +146,7 @@ test('/budget quotes a raise without touching config; /estimate prices a three-t
   assert.ok(quoted.includes('$81.84'), quoted);
 });
 
-test('a priced cross-plugin sheet arrives through ctx.reflect.get when the own catalog cannot match', async () => {
+test('cost-ledger-only prices cover prompt, estimate, and status when the own catalog cannot match', async () => {
   const harness = makeHarness({
     reflect: new Map([['pricing-catalog', { asOf: '2026-10-01', source: 'cost-ledger', entries: [ENTRY] }]]),
   });
@@ -155,6 +156,29 @@ test('a priced cross-plugin sheet arrives through ctx.reflect.get when the own c
   const block = harness.sectionText(agent);
   assert.ok(block.includes('本会话已花 $1.35'), block, 'the shared sheet priced the event even with prices: []');
   assert.ok(!block.includes('不在价表内'), block);
+
+  const estimate = await harness.command('estimate').handler({ agent, rawInput: 'refactor 2 2' });
+  assert.equal(estimate.kind, 'success', estimate.text);
+  assert.ok(estimate.text.includes('$'), estimate.text);
+
+  const status = await harness.tool('price_status').execute({}, agent);
+  assert.ok(status.includes('price-aware-test-model 单价'), status);
+  assert.ok(status.includes('本会话已花 $1.35'), status);
+});
+
+test('a price-aware match remains authoritative when the shared catalog also matches', async () => {
+  const harness = makeHarness({
+    reflect: new Map([['pricing-catalog', { asOf: '2026-10-01', source: 'cost-ledger', entries: [ENTRY] }]]),
+  });
+  await harness.apply({
+    prices: [{ ...ENTRY, perMillion: { ...ENTRY.perMillion, uncachedInput: 30 } }],
+  });
+  const agent = { session: { id: 'local-priority' } };
+  await harness.emitUsage('local-priority', 'price-aware-test-model', USAGE);
+
+  const block = harness.sectionText(agent);
+  assert.ok(block.includes('单价(每百万 token, USD) 输入 30'), block);
+  assert.ok(block.includes('本会话已花 $0.81'), block, 'local prices win instead of being outvoted by cost-ledger');
 });
 
 test('a call whose single-step estimate heads over the ask threshold continues, and the advice rides post-execute', async () => {
