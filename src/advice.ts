@@ -29,7 +29,7 @@ export function renderMoneyContext(input: MoneyContext): string {
 
   if (resolution.kind === 'unknown') {
     lines.push(
-      `钱: 模型 ${resolution.modelId} 不在价表内，花费未知。不要声称知道价格，也不要承诺省钱；要报价需在配置的 price-aware.prices 里补一条价目，补之前只能报 token 数。`,
+      `钱: 模型 ${resolution.modelId} 不在价表内，花费未知。不要声称知道价格，也不要承诺省钱；要报价需在 price-aware.prices 补价，或在已安装 cost-ledger 时补 cost-ledger.prices；补之前只能报 token 数。`,
     );
     return lines.join('\n');
   }

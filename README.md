@@ -94,6 +94,10 @@ price-aware:
 
 Relay and reseller endpoints are first-class: your provider's price is not DeepSeek's price, so a `prices` row is how you say so. Until you do, the plugin refuses to quote in currency.
 
+### Sharing prices with `cost-ledger`
+
+When both plugins are mounted in the same profile, `cost-ledger` publishes its merged price catalog as the `pricing-catalog` service. `price-aware` first uses its bundled catalog and its own `prices` rows; only when that lookup cannot resolve a model does it fall back to the shared catalog. A custom model priced only in `cost-ledger.prices` is therefore available to `price-aware` without duplicating the row. If both catalogs match, the `price-aware` match remains authoritative. If `cost-ledger` is absent/disabled or neither catalog matches, `price-aware` keeps the unknown-price guardrail rather than guessing. Unknown-price guidance names both configuration locations.
+
 ## Using the core without dsh
 
 `src/pricing`, `ledger`, `gate` and `estimate` are pure. `import { costOf, resolveModel, DEEPSEEK_CATALOG } from 'dsh-plugin-price-aware/pricing'` and you have the same money math for your own harness, dashboard or CI budget check.
