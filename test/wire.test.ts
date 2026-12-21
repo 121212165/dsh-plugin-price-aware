@@ -146,6 +146,68 @@ test('/budget quotes a raise without touching config; /estimate prices a three-t
   assert.ok(quoted.includes('$81.84'), quoted);
 });
 
+test('/budget accepts its advertised mode names and rejects numeric trailing garbage', async () => {
+  const harness = await mounted();
+  const agent = { session: { id: 'wire' } };
+  await harness.emitUsage('wire', 'price-aware-test-model', USAGE);
+  for (const mode of ['economy', 'normal', 'max']) {
+    const result = await harness.command('budget').handler({ agent, rawInput: mode });
+    assert.equal(result.kind, 'success', `${mode}: ${result.text}`);
+    assert.ok(result.text.includes(`mode: ${mode}`), result.text);
+    assert.ok(result.text.includes('需要落到配置里才生效'), result.text);
+  }
+  const garbage = await harness.command('budget').handler({ agent, rawInput: '5abc' });
+  assert.equal(garbage.kind, 'error', garbage.text);
+  assert.match(garbage.text, /看不懂这个预算: 5abc/);
+});
+
+test('/estimate rejects non-numeric or out-of-range arguments instead of quoting NaN', async () => {
+  const harness = await mounted();
+  const agent = { session: { id: 'wire' } };
+  await harness.emitUsage('wire', 'price-aware-test-model', USAGE);
+  for (const rawInput of ['refactor abc', 'refactor 0', 'refactor 3.5', 'refactor 5 -2', 'refactor 1 2 3', 'bogus 5']) {
+    const result = await harness.command('estimate').handler({ agent, rawInput });
+    assert.equal(result.kind, 'error', `${rawInput}: ${result.text}`);
+    assert.ok(!result.text.includes('NaN'), result.text);
+  }
+  const valid = await harness.command('estimate').handler({ agent, rawInput: 'refactor 10 20' });
+  assert.equal(valid.kind, 'success', valid.text);
+  assert.ok(valid.text.includes('$81.84'), valid.text);
+});
+
+test('/money and the prompt block resolve the default model before the first request', async () => {
+  const harness = makeHarness({
+    reflect: new Map([
+      ['agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek', model: 'price-aware-test-model' }) }],
+    ]),
+  });
+  await harness.apply({ prices: [ENTRY] });
+  const agent = { session: { id: 'before-first-turn' } };
+  const money = await harness.command('money').handler({ agent });
+  assert.equal(money.kind, 'success', money.text);
+  assert.match(money.text, /price-aware-test-model 单价\(每百万 token, USD\)/);
+  assert.ok(!money.text.includes('不在价表内'), money.text);
+  const estimate = await harness.command('estimate').handler({ agent, rawInput: 'refactor 2 2' });
+  assert.equal(estimate.kind, 'success', estimate.text);
+  assert.ok(estimate.text.includes('$'), estimate.text);
+});
+
+test('quote_task rejects negative or non-finite numeric arguments', async () => {
+  const harness = await mounted();
+  const agent = { session: { id: 'wire' } };
+  await harness.emitUsage('wire', 'price-aware-test-model', USAGE);
+  for (const args of [
+    { kind: 'refactor', turns: -2 },
+    { kind: 'refactor', residentTokens: -1 },
+    { kind: 'refactor', charsWritten: -10 },
+  ]) {
+    const result = await harness.tool('quote_task').execute(args, agent);
+    assert.match(result, /quote_task 参数无效/, result);
+    assert.ok(!result.includes('NaN'), result);
+  }
+  await assert.rejects(harness.tool('quote_task').execute({ kind: 'refactor', turns: Number.NaN }, agent), /INVALID_ARGS|finite/);
+});
+
 test('cost-ledger-only prices cover prompt, estimate, and status when the own catalog cannot match', async () => {
   const harness = makeHarness({
     reflect: new Map([['pricing-catalog', { asOf: '2026-10-01', source: 'cost-ledger', entries: [ENTRY] }]]),

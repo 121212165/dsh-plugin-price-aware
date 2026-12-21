@@ -55,23 +55,26 @@ const KIND_DEFAULTS: Record<TaskKind, { turns: number; growth: number; written: 
 
 export function estimateTask(shape: TaskShape, options: EstimateOptions = {}): Estimate {
   const base = KIND_DEFAULTS[shape.kind];
-  const turns = Math.max(1, shape.turns ?? base.turns);
-  const resident = Math.max(0, shape.residentTokens ?? 12_000);
-  const growth = shape.growthTokensPerTurn ?? base.growth;
-  const perTurnOutput = options.perTurnOutputTokens ?? 420;
-  const cacheable = clamp01(options.cacheableShare ?? 0.72);
-  const calibration = options.calibration ?? 1;
+  const finiteOr = (value: number | undefined, fallback: number) =>
+    typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  const turns = Math.max(1, finiteOr(shape.turns, base.turns));
+  const resident = Math.max(0, finiteOr(shape.residentTokens, 12_000));
+  const growth = Math.max(0, finiteOr(shape.growthTokensPerTurn, base.growth));
+  const written = Math.max(0, finiteOr(shape.charsWritten, base.written));
+  const perTurnOutput = Math.max(0, finiteOr(options.perTurnOutputTokens, 420));
+  const cacheable = clamp01(finiteOr(options.cacheableShare, 0.72));
+  const calibration = finiteOr(options.calibration, 1);
 
   // Each turn re-sends everything before it: turn t carries resident + (t-1) * growth.
   const promptTokens = turns * resident + (growth * turns * (turns - 1)) / 2;
   const cacheRead = Math.round(promptTokens * cacheable);
   const uncachedInput = Math.round((promptTokens - cacheRead) * calibration);
-  const output = Math.round((shape.charsWritten ?? base.written) * OUTPUT_TOKENS_PER_CHAR + turns * perTurnOutput);
+  const output = Math.round(written * OUTPUT_TOKENS_PER_CHAR + turns * perTurnOutput);
   const drivers = [
     `${turns} 轮 × 约 ${Math.round(resident + (growth * (turns - 1)) / 2).toLocaleString()} token 常驻上下文 = ${Math.round(
       (promptTokens / (promptTokens + output)) * 100,
     )}% 的 token 是重复发送历史，其中 ${Math.round(cacheable * 100)}% 走缓存价`,
-    `输出约 ${output.toLocaleString()} token（写 ${shape.charsWritten ?? base.written} 字符 + 每轮 ${perTurnOutput} token 推理/工具调用）`,
+    `输出约 ${output.toLocaleString()} token（写 ${written} 字符 + 每轮 ${perTurnOutput} token 推理/工具调用）`,
   ];
   if (calibration !== 1) drivers.push(`按历史同类任务校准 ×${calibration.toFixed(2)}`);
 

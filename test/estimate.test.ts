@@ -38,6 +38,16 @@ test('tier A is cheaper than B is cheaper than C, by more than a hair', () => {
   assert.ok(tiers[2]!.estimate.turns > tiers[1]!.estimate.turns);
 });
 
+test('negative or non-finite shape counts clamp instead of producing negative buckets', () => {
+  const est = estimateTask({ kind: 'answer', turns: -5, residentTokens: -10, growthTokensPerTurn: -100, charsWritten: -50 });
+  assert.ok(est.turns >= 1);
+  assert.ok(est.buckets.uncachedInput >= 0);
+  assert.ok(est.buckets.output >= 0);
+  const nan = estimateTask({ kind: 'answer', turns: Number.NaN, residentTokens: Number.NaN, charsWritten: Number.NaN });
+  assert.ok(Number.isFinite(nan.turns));
+  assert.ok(Number.isFinite(nan.buckets.output));
+});
+
 test('calibration moves the estimate without touching its shape', () => {
   const plain = estimateTask({ kind: 'refactor', residentTokens: 20_000, growthTokensPerTurn: 2_000 });
   const biased = estimateTask(

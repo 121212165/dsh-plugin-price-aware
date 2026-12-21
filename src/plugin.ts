@@ -139,6 +139,13 @@ export function apply(ctx: Context, config: Config): void {
 
   const moneyBlock = (sessionId: string) => {
     const money = sessionMoney(sessionId, { id: 'unknown' });
+    // Commands may run before the first model request (when agent/request has not
+    // fired yet). Ask the host's default-model service so /money and /estimate
+    // still use the configured price row instead of claiming the model is unknown.
+    if (!money.model.id || money.model.id === 'unknown') {
+      const selected = defaultModel(ctx);
+      if (selected) money.model = selected;
+    }
     const resolution = resolvePrice(money.model.id, money.model.provider);
     const totals = money.ledger.totals();
     return {
@@ -307,7 +314,14 @@ export function apply(ctx: Context, config: Config): void {
       const block = moneyBlock(sessionIdOf(agent));
       const currency = currencyOf(block.resolution);
       if (!argument) return { kind: 'success', text: describeBudget(policy, currency) };
-      const amount = Number.parseFloat(argument);
+      const mode = argument.toLowerCase();
+      if (mode === 'economy' || mode === 'normal' || mode === 'max') {
+        return {
+          kind: 'success',
+          text: `设为 ${mode} 需要落到配置里才生效：\nprice-aware:\n  mode: ${mode}\n当前: ${describeBudget(policy, currency)}`,
+        };
+      }
+      const amount = /^\d+(?:\.\d+)?$/.test(argument) ? Number(argument) : Number.NaN;
       if (!Number.isFinite(amount) || amount < 0) {
         return { kind: 'error', text: `看不懂这个预算: ${argument}（试试 economy|normal|max|5）` };
       }
@@ -323,16 +337,35 @@ export function apply(ctx: Context, config: Config): void {
     description: '开工前先要价：/estimate refactor 14 20（类型 轮数 常驻千 token）',
     input: { hint: '<kind> [turns] [residentK]' },
     handler: ({ agent, rawInput }) => {
-      const [kind = 'refactor', turns, resident] = String(rawInput ?? '').trim().split(/\s+/);
+      const parts = String(rawInput ?? '').trim().split(/\s+/).filter(Boolean);
+      const [kind = 'refactor', turns, resident, ...extra] = parts;
+      if (extra.length) return { kind: 'error', text: `参数太多：/estimate <kind> [turns] [residentK]。例：/estimate refactor 14 20` };
+      if (!(taskKinds as readonly string[]).includes(kind)) {
+        return { kind: 'error', text: `不认识的任务类型「${kind}」。可选：${taskKinds.join('|')}` };
+      }
+      let parsedTurns: number | undefined;
+      if (turns !== undefined) {
+        if (!/^\d+$/.test(turns) || Number(turns) < 1 || Number(turns) > 1000) {
+          return { kind: 'error', text: `轮数要是 1–1000 的整数，收到「${turns}」。例：/estimate refactor 14 20` };
+        }
+        parsedTurns = Number(turns);
+      }
+      let residentTokens: number | undefined;
+      if (resident !== undefined) {
+        if (!/^\d+$/.test(resident) || Number(resident) > 1000) {
+          return { kind: 'error', text: `常驻上下文要是 0–1000 的整数（千 token），收到「${resident}」。例：/estimate refactor 14 20` };
+        }
+        residentTokens = Number(resident) * 1000;
+      }
       const block = moneyBlock(sessionIdOf(agent));
       if (block.resolution.kind !== 'known') return { kind: 'error', text: describeUnknown(block.resolution) };
       return {
         kind: 'success',
         text: quote(
           {
-            kind: (taskKinds as readonly string[]).includes(kind) ? (kind as TaskShape['kind']) : 'refactor',
-            turns: turns ? Number.parseInt(turns, 10) : undefined,
-            residentTokens: resident ? Number.parseInt(resident, 10) * 1000 : undefined,
+            kind: kind as TaskShape['kind'],
+            turns: parsedTurns,
+            residentTokens,
           },
           block.resolution.entry,
         ),
@@ -374,6 +407,15 @@ export function apply(ctx: Context, config: Config): void {
       async execute(args, exec) {
         const block = moneyBlock(sessionIdOf(agentOf(exec)));
         if (block.resolution.kind !== 'known') return describeUnknown(block.resolution);
+        if (args.turns !== undefined && (!Number.isFinite(args.turns) || args.turns < 1)) {
+          return `quote_task 参数无效：turns 要是 ≥1 的有限数，收到 ${String(args.turns)}`;
+        }
+        if (args.residentTokens !== undefined && (!Number.isFinite(args.residentTokens) || args.residentTokens < 0)) {
+          return `quote_task 参数无效：residentTokens 要是 ≥0 的有限数，收到 ${String(args.residentTokens)}`;
+        }
+        if (args.charsWritten !== undefined && (!Number.isFinite(args.charsWritten) || args.charsWritten < 0)) {
+          return `quote_task 参数无效：charsWritten 要是 ≥0 的有限数，收到 ${String(args.charsWritten)}`;
+        }
         return quote(
           {
             kind: args.kind as TaskShape['kind'],
@@ -388,6 +430,18 @@ export function apply(ctx: Context, config: Config): void {
   );
 
   log.info(`mounted · ${describeBudget(policy, config.currency === 'auto' ? 'CNY' : config.currency)}`);
+}
+
+function defaultModel(ctx: Context): ModelRef | undefined {
+  try {
+    const reflect = (ctx as unknown as { reflect?: { get?: (name: string) => unknown } }).reflect
+    const service = reflect?.get?.('agentDefaultModel') as { currentSelection?: () => { provider?: string; model?: string } } | undefined
+    const selected = service?.currentSelection?.()
+    if (selected?.model) return { id: selected.model, provider: selected.provider }
+  } catch {
+    // The default-model service is optional; absence just leaves the model unknown.
+  }
+  return undefined
 }
 
 function describeUnknown(resolution: ResolveResult): string {
