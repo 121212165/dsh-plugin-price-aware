@@ -13,7 +13,7 @@ This plugin closes that gap:
 - it **stops and asks** when the money is about to get real, offering continue / downgrade to flash / narrow the scope / defer to off-peak / stop;
 - it knows DeepSeek's **peak vs off-peak pricing** (workday 09:00–12:00 and 14:00–18:00 Beijing is 2×) and its **cache-hit price** (0.02 vs 1 CNY per 1M on flash), so "run the bulk job after 18:00" is a number, not a vibe.
 
-MIT · TypeScript · zero runtime dependencies beyond `@deepseek-ai/cordis`.
+MIT · TypeScript · zero runtime dependencies beyond `@deepseek-ai/cordis` and the family's pure `@dsh-family/pricing` math package.
 
 ---
 
@@ -106,7 +106,7 @@ When both plugins are mounted in the same profile, `cost-ledger` publishes its m
 
 ```bash
 npm install   # dsh types land in node_modules so the wiring typechecks for real
-npm run check # typecheck + 74 tests + build
+npm run check # typecheck + 95 tests + build
 ```
 
 The plugin's `apply()` compiles against the actual `@deepseek-ai/dsh-*` declaration files, and `lib/index.js` imports clean. The mount itself is **not** unverified: this plugin's per-turn money block shows up inside 28 real `dsh` session logs on this machine, so `apply()`, the event surface and the `systemPrompt.context()` leg have all run live.
